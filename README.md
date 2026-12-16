@@ -16,6 +16,9 @@ GitHub Actions 빌드 결과물(`replay-save-stop-…-windows-x64`)을 받아 �
 OBS를 끈 상태에서 안의 `replay-save-stop` 폴더를 `C:\ProgramData\obs-studio\plugins\` 아래에 복사합니다.
 
 ```
-C:\ProgramData\obs-studio\plugins\replay-save-stop\bin\64bit\replay-save-stop.dll
+C:\ProgramData\obs-studio\plugins\replay-save-stop\replay-save-stop.dll
 C:\ProgramData\obs-studio\plugins\replay-save-stop\data\locale\ko-KR.ini
 ```
+
+OBS 플러그인 관리자가 있는 최신 OBS의 폴더 구조입니다
+([새 플러그인 위치 안내](https://obsproject.com/kb/legacy-plugin-locations)).
