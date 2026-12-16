@@ -377,6 +377,8 @@ static void on_save(obs_data_t *data, bool saving_data, void *)
 bool obs_module_load(void)
 {
 	obs_log(LOG_INFO, "plugin loaded (version %s)", PLUGIN_VERSION);
+	if (!replay_ffmpeg_available())
+		obs_log(LOG_WARNING, "FFmpeg libraries not found; \"save last N\" will save the whole buffer");
 	settings_load();
 
 	workers = new QThreadPool();

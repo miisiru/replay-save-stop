@@ -2,6 +2,10 @@
 
 #include <string>
 
+/* False if the FFmpeg libraries this plugin was built against are not
+ * present in this OBS install; trimming and probing are then unavailable. */
+bool replay_ffmpeg_available();
+
 /* Length of a media file in seconds, or a negative value if unknown. */
 double replay_probe_duration(const std::string &path);
 

@@ -42,6 +42,22 @@ find_library(AVUTIL_LIBRARY avutil REQUIRED)
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE "${FFMPEG_INCLUDE_DIR}")
 target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE "${AVFORMAT_LIBRARY}" "${AVCODEC_LIBRARY}" "${AVUTIL_LIBRARY}")
 
+if(WIN32)
+  # Delay-load FFmpeg so the plugin still loads when OBS ships a different
+  # FFmpeg version; trimming is then disabled (see replay_ffmpeg_available).
+  file(STRINGS "${FFMPEG_INCLUDE_DIR}/libavformat/version_major.h" _avformat REGEX "define LIBAVFORMAT_VERSION_MAJOR")
+  file(STRINGS "${FFMPEG_INCLUDE_DIR}/libavcodec/version_major.h" _avcodec REGEX "define LIBAVCODEC_VERSION_MAJOR")
+  file(STRINGS "${FFMPEG_INCLUDE_DIR}/libavutil/version.h" _avutil REGEX "define LIBAVUTIL_VERSION_MAJOR")
+  string(REGEX MATCH "[0-9]+" _avformat "${_avformat}")
+  string(REGEX MATCH "[0-9]+" _avcodec "${_avcodec}")
+  string(REGEX MATCH "[0-9]+" _avutil "${_avutil}")
+  target_link_options(
+    ${CMAKE_PROJECT_NAME}
+    PRIVATE /DELAYLOAD:avformat-${_avformat}.dll /DELAYLOAD:avcodec-${_avcodec}.dll /DELAYLOAD:avutil-${_avutil}.dll
+  )
+  target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE delayimp)
+endif()
+
 target_sources(
   ${CMAKE_PROJECT_NAME}
   PRIVATE src/plugin-main.cpp src/replay-trim.cpp src/settings.cpp src/toast.cpp

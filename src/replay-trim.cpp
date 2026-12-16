@@ -5,8 +5,38 @@
 #include <vector>
 
 extern "C" {
+#include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/avutil.h>
+}
+
+#ifdef _WIN32
+#include <cwchar>
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
+
+bool replay_ffmpeg_available()
+{
+#ifdef _WIN32
+	/* The FFmpeg DLLs are delay-loaded (see CMakeLists.txt) so that the
+	 * plugin still loads if OBS ships a different FFmpeg version. Check that
+	 * the exact versions we were built against exist before calling them. */
+	static const bool available = []() {
+		const int majors[] = {LIBAVFORMAT_VERSION_MAJOR, LIBAVCODEC_VERSION_MAJOR, LIBAVUTIL_VERSION_MAJOR};
+		const wchar_t *names[] = {L"avformat", L"avcodec", L"avutil"};
+		for (int i = 0; i < 3; i++) {
+			wchar_t dll[64];
+			swprintf(dll, 64, L"%ls-%d.dll", names[i], majors[i]);
+			if (!LoadLibraryW(dll))
+				return false;
+		}
+		return true;
+	}();
+	return available;
+#else
+	return true;
+#endif
 }
 
 namespace {
@@ -46,6 +76,9 @@ struct PacketFree {
 
 double replay_probe_duration(const std::string &path)
 {
+	if (!replay_ffmpeg_available())
+		return -1.0;
+
 	InputCloser in;
 	if (avformat_open_input(&in.ctx, path.c_str(), nullptr, nullptr) < 0)
 		return -1.0;
@@ -198,6 +231,10 @@ static bool trim(const std::string &in_path, const std::string &out_path, double
 
 bool replay_trim_tail(const std::string &in, const std::string &out, double keep_seconds, std::string &error)
 {
+	if (!replay_ffmpeg_available()) {
+		error = "FFmpeg " LIBAVFORMAT_IDENT " libraries not found in this OBS install";
+		return false;
+	}
 	bool ok = trim(in, out, keep_seconds, error);
 	if (!ok)
 		os_unlink(out.c_str());
