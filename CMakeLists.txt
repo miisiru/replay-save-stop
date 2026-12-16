@@ -60,7 +60,7 @@ endif()
 
 target_sources(
   ${CMAKE_PROJECT_NAME}
-  PRIVATE src/plugin-main.cpp src/replay-trim.cpp src/settings.cpp src/toast.cpp
+  PRIVATE src/plugin-main.cpp src/overlay.cpp src/replay-trim.cpp src/settings.cpp src/toast.cpp
 )
 
 set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name})

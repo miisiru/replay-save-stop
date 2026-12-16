@@ -8,14 +8,18 @@
  *   opens the folder with the file selected.
  * - Adds "save last N" hotkeys that save the replay and cut it down to the
  *   last N seconds.
+ * - Adds a replay panel (overlay) opened with a hotkey, where the length to
+ *   save can be picked with a slider.
  */
 
 #include <obs-module.h>
 #include <obs-frontend-api.h>
 #include <plugin-support.h>
+#include <util/dstr.h>
 #include <util/platform.h>
 
 #include "replay-trim.hpp"
+#include "overlay.hpp"
 #include "settings.hpp"
 #include "toast.hpp"
 
@@ -265,17 +269,103 @@ static void on_replay_saved()
 /* ------------------------------------------------------------------------ */
 /* "Save last N" hotkeys                                                     */
 
-static void save_preset(int index)
+/* Saves the last `seconds` of the buffer (0 = all of it). */
+static void save_length(int seconds)
 {
-	const int seconds = settings().presetSeconds[index];
-	if (seconds <= 0)
-		return;
 	if (!obs_frontend_replay_buffer_active()) {
 		toast_show(T("Toast.NotRunning"), T("Toast.NotRunning.Detail"), QString(), true);
 		return;
 	}
 	pending_trim = seconds;
 	obs_frontend_replay_buffer_save();
+}
+
+static void save_preset(int index)
+{
+	const int seconds = settings().presetSeconds[index];
+	if (seconds > 0)
+		save_length(seconds);
+}
+
+/* ------------------------------------------------------------------------ */
+/* Replay panel (overlay)                                                    */
+
+#define OVERLAY_HOTKEY_NAME "ReplaySaveStop.Overlay"
+static obs_hotkey_id overlay_hotkey = OBS_INVALID_HOTKEY_ID;
+static uint64_t buffer_started_ns = 0;
+
+static int buffer_max_seconds()
+{
+	if (!obs_frontend_replay_buffer_active())
+		return 0;
+	obs_output_t *output = obs_frontend_get_replay_buffer_output();
+	if (!output)
+		return 0;
+	obs_data_t *s = obs_output_get_settings(output);
+	int max = (int)obs_data_get_int(s, "max_time_sec");
+	obs_data_release(s);
+	obs_output_release(output);
+	return max;
+}
+
+static int buffer_seconds()
+{
+	const int max = buffer_max_seconds();
+	if (max <= 0 || !buffer_started_ns)
+		return 0;
+	const int elapsed = (int)((os_gettime_ns() - buffer_started_ns) / 1000000000ULL);
+	return elapsed < max ? elapsed : max;
+}
+
+static const OverlayActions overlay_actions = {
+	buffer_seconds,
+	buffer_max_seconds,
+	save_length,
+	save_and_stop,
+	[]() {
+		if (!obs_frontend_replay_buffer_active())
+			obs_frontend_replay_buffer_start();
+	},
+};
+
+static void toggle_overlay()
+{
+	overlay_toggle(overlay_actions);
+}
+
+static void on_overlay_hotkey(void *, obs_hotkey_id, obs_hotkey_t *, bool pressed)
+{
+	if (pressed)
+		QMetaObject::invokeMethod(QCoreApplication::instance(), toggle_overlay, Qt::QueuedConnection);
+}
+
+/* Human-readable binding of the overlay hotkey, e.g. "Alt+Shift+Z". */
+static QString overlay_hotkey_text()
+{
+	struct Ctx {
+		QString text;
+	} ctx;
+	obs_enum_hotkey_bindings(
+		[](void *data, size_t, obs_hotkey_binding_t *binding) {
+			auto *c = static_cast<Ctx *>(data);
+			if (obs_hotkey_binding_get_hotkey_id(binding) != overlay_hotkey || !c->text.isEmpty())
+				return true;
+			obs_key_combination_t combo = obs_hotkey_binding_get_key_combination(binding);
+			struct dstr str = {};
+			obs_key_combination_to_str(combo, &str);
+			c->text = QString::fromUtf8(str.array ? str.array : "");
+			dstr_free(&str);
+			return true;
+		},
+		&ctx);
+	return ctx.text;
+}
+
+static void show_start_toast()
+{
+	const QString key = overlay_hotkey_text();
+	toast_show(T("Toast.Started"), key.isEmpty() ? T("Toast.Started.NoKey") : T("Toast.Started.Detail").arg(key),
+		   QString());
 }
 
 static void on_preset_hotkey(void *data, obs_hotkey_id, obs_hotkey_t *, bool pressed)
@@ -316,7 +406,10 @@ static void on_frontend_event(enum obs_frontend_event event, void *)
 		break;
 
 	case OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTED:
+		buffer_started_ns = os_gettime_ns();
 		set_active_text();
+		show_start_toast();
+		overlay_refresh();
 		break;
 
 	case OBS_FRONTEND_EVENT_REPLAY_BUFFER_SAVED:
@@ -330,12 +423,15 @@ static void on_frontend_event(enum obs_frontend_event event, void *)
 	case OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPED:
 		finish_saving();
 		pending_trim = 0;
+		buffer_started_ns = 0;
+		overlay_refresh();
 		break;
 
 	case OBS_FRONTEND_EVENT_EXIT:
 		finish_saving();
 		save_timer = nullptr; /* owned by the button */
 		toast_close();
+		overlay_close();
 		break;
 
 	default:
@@ -370,6 +466,21 @@ static void on_save(obs_data_t *data, bool saving_data, void *)
 		}
 	};
 	io(hotkey_id, HOTKEY_NAME);
+
+	/* The panel hotkey defaults to Alt+Shift+Z until the user changes it. */
+	if (!saving_data && !obs_data_has_user_value(data, OVERLAY_HOTKEY_NAME)) {
+		obs_data_array_t *keys = obs_data_array_create();
+		obs_data_t *combo = obs_data_create();
+		obs_data_set_bool(combo, "alt", true);
+		obs_data_set_bool(combo, "shift", true);
+		obs_data_set_string(combo, "key", "OBS_KEY_Z");
+		obs_data_array_push_back(keys, combo);
+		obs_hotkey_load(overlay_hotkey, keys);
+		obs_data_release(combo);
+		obs_data_array_release(keys);
+	} else {
+		io(overlay_hotkey, OVERLAY_HOTKEY_NAME);
+	}
 	for (int i = 0; i < kPresetCount; i++)
 		io(preset_hotkeys[i], preset_hotkey_name(i).constData());
 }
@@ -390,6 +501,11 @@ bool obs_module_load(void)
 								 preset_description(i).constData(), on_preset_hotkey,
 								 (void *)(intptr_t)i);
 
+	overlay_hotkey = obs_hotkey_register_frontend(OVERLAY_HOTKEY_NAME, obs_module_text("Hotkey.Overlay"),
+						      on_overlay_hotkey, nullptr);
+
+	obs_frontend_add_tools_menu_item(
+		obs_module_text("Overlay.MenuItem"), [](void *) { toggle_overlay(); }, nullptr);
 	obs_frontend_add_tools_menu_item(obs_module_text("Settings.MenuItem"), open_settings, nullptr);
 	obs_frontend_add_save_callback(on_save, nullptr);
 	obs_frontend_add_event_callback(on_frontend_event, nullptr);
@@ -402,6 +518,8 @@ void obs_module_unload(void)
 	obs_frontend_remove_save_callback(on_save, nullptr);
 	if (hotkey_id != OBS_INVALID_HOTKEY_ID)
 		obs_hotkey_unregister(hotkey_id);
+	if (overlay_hotkey != OBS_INVALID_HOTKEY_ID)
+		obs_hotkey_unregister(overlay_hotkey);
 	for (obs_hotkey_id id : preset_hotkeys)
 		if (id != OBS_INVALID_HOTKEY_ID)
 			obs_hotkey_unregister(id);
