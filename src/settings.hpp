@@ -2,7 +2,7 @@
 
 #include <QString>
 
-constexpr int kPresetCount = 3;
+constexpr int kPresetCount = 4;
 
 enum class ToastCorner { TopRight = 0, TopLeft, BottomRight, BottomLeft };
 
@@ -11,7 +11,7 @@ struct PluginSettings {
 	int toastSeconds = 5;
 	ToastCorner toastCorner = ToastCorner::TopRight;
 	/* Length in seconds for each "save last N" hotkey; 0 disables it. */
-	int presetSeconds[kPresetCount] = {30, 120, 300};
+	int presetSeconds[kPresetCount] = {30, 120, 300, 600};
 	/* Keep the full-length replay next to the trimmed one. */
 	bool keepOriginal = false;
 };

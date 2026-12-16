@@ -53,8 +53,7 @@ static QPointer<QPushButton> button;
 static QTimer *save_timer = nullptr;
 static bool saving = false;
 static obs_hotkey_id hotkey_id = OBS_INVALID_HOTKEY_ID;
-static obs_hotkey_id preset_hotkeys[kPresetCount] = {OBS_INVALID_HOTKEY_ID, OBS_INVALID_HOTKEY_ID,
-						     OBS_INVALID_HOTKEY_ID};
+static obs_hotkey_id preset_hotkeys[kPresetCount];
 /* Seconds to keep from the next saved replay; 0 keeps the whole buffer. */
 static int pending_trim = 0;
 /* One worker so saves are post-processed in order. */
@@ -491,6 +490,9 @@ bool obs_module_load(void)
 	if (!replay_ffmpeg_available())
 		obs_log(LOG_WARNING, "FFmpeg libraries not found; \"save last N\" will save the whole buffer");
 	settings_load();
+
+	for (obs_hotkey_id &id : preset_hotkeys)
+		id = OBS_INVALID_HOTKEY_ID;
 
 	workers = new QThreadPool();
 	workers->setMaxThreadCount(1);
